@@ -1,4 +1,4 @@
-# Problemas conhecidos (1.0.0)
+# Problemas conhecidos (1.1.0)
 
 ## Widescreen (experimental)
 O widescreen do X5 é feito por *hooks* no código gerado do jogo (alarga o fundo 2D, o HUD e a ativação de objetos).
@@ -32,6 +32,12 @@ sistema usa. Com GPU integrada AMD/Intel o uso de GPU do jogo costuma ser baixo 
 ## Controle
 O jogo usa um dispositivo por jogador (padrão do runtime: teclado). O launcher grava a escolha em `settings.toml`; o
 `MegaManX5-Play` usa a última escolha gravada. Controles sem mapeamento SDL precisam do assistente *Configurar controle*.
+
+**Teclado:** as teclas ficam em `game/keybinds.ini` (CONFIG → *Configurar teclado*) e valem na próxima vez que o jogo abrir.
+Com o jogador 1 em *Automático* e um controle conectado, o jogo usa o controle e ignora o teclado. Mouse e a segunda
+tecla de cada botão (`cross = X, Mouse1`) não aparecem na tela, mas o launcher preserva o que estiver escrito no arquivo.
+Se você abrir o runtime direto (`game/mmx5-runtime`, sem passar por `MegaManX5-Launcher`/`MegaManX5-Play`), ele não lê o
+`keybinds.ini` por causa de um bug do framework (o nome do executável não tem extensão) e usa as teclas padrão.
 
 ## Outros
 - O launcher e o jogo só foram testados em Linux x86_64 (X11/Wayland).
