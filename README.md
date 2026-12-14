@@ -16,6 +16,7 @@ Este repositório não contém o jogo, nem BIOS retail, nem arte do jogo.
 - **Configurações gráficas:** resolução interna (nativa → 8K), filtros (xBR, bilinear), FMV, tela cheia, V-Sync, CRT/scanlines.
 - **Placa de vídeo:** escolha da GPU (dedicada/integrada/CPU), renderizador **OpenGL**, **Vulkan** (experimental, se o sistema tiver) ou software; botões de teste.
 - **Controle:** assistente de mapeamento para controles genéricos ("USB gamepad"), teste dos botões e seleção Jogador 1 (automático/controle/teclado).
+- **Teclado:** tela **Configurar teclado** com um controle de PS1 desenhado: clique no botão, aperte a tecla. Fica em `game/keybinds.ini` (o `input.ini` é só do controle).
 - **Mods:** Widescreen (com opção de proporção), Interpolação de quadros, Limite de FPS, **HD Texturas** (capturar → ampliar com IA → carregar), bezel e mods de patch de bytes. Pasta `mods/` funcional: veja [`mods/LEIA-ME.md`](mods/LEIA-ME.md).
 - **Diagnóstico:** relatório pronto para colar num problema do GitHub, log do último jogo, resumo da última partida.
 
@@ -55,7 +56,7 @@ Para relatar algo: aba CONFIG → **Gerar relatório de diagnóstico** e abra um
 ```bash
 scripts/qa.sh            # verificações (sintaxe, testes, abre o launcher em modo offscreen)
 scripts/qa.sh --online   # + baixa o projeto/framework e aplica os patches (build_linux.sh --dry-run)
-scripts/package_release.sh v1.0.0   # gera dist/*.tar.gz (precisa de PySide6 + pyinstaller)
+scripts/package_release.sh v1.1.0   # gera dist/*.tar.gz (precisa de PySide6 + pyinstaller)
 ```
 `build_linux.sh` baixa o projeto do X5 em um commit fixado e aplica `patches/*.patch` (hoje: opção de proporção do widescreen).
 
