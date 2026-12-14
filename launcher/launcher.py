@@ -33,11 +33,12 @@ from PySide6.QtWidgets import (QGraphicsDropShadowEffect, QAbstractButton, QAppl
                                QSlider, QVBoxLayout, QWidget)
 
 import gpuinfo
+import keybinds
 from ui_kit import (AMBER, THEME, Card, SlantButton, Switch, SliderRow, combo, PANEL_LINE, chamfer,
                     font as ui_font, F_UI, F_MONO, F_PIX)
 
 APP_NAME = "Mega Man X5 Recompiled"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 GAME_SERIAL = "SLUS_013.34"
 
 # --------------------------------------------------------------------------- paths
@@ -49,6 +50,11 @@ BASE = (Path(sys.executable).resolve().parent if FROZEN
 GAME_DIR = Path(os.environ.get("MMX5_GAME_DIR", BASE / "game"))
 ART_DIR = BASE / "launcher_art"        # arte opcional do jogador (zero.png, x.png, sigma.png, art.json)
 RUNTIME = GAME_DIR / "mmx5-runtime"
+# O runtime acha o keybinds.ini (teclado) a partir do argv[0]: se o nome nao tem ponto ele acha que e'
+# uma PASTA e procura game/mmx5-runtime/keybinds.ini (nunca le o arquivo certo). Passamos um argv[0]
+# com extensao; o executavel de verdade continua sendo o mesmo (so' muda o nome que o processo ve).
+RUNTIME_ARGV0 = str(GAME_DIR / "mmx5-runtime.bin")
+KEYBINDS_PATH = GAME_DIR / "keybinds.ini"
 BUILD_SCRIPT = BASE / "build_linux.sh"
 PREFS_PATH = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / \
     "MegaManX5Recomp" / "launcher.json"
@@ -1030,6 +1036,7 @@ def make_report() -> str:
            "== settings.toml", rd(GAME_DIR / "settings.toml"), "",
            "== mods/state.toml", rd(GAME_DIR / "mods" / "state.toml"), "",
            "== input.ini", rd(GAME_DIR / "input.ini"), "",
+           "== keybinds.ini", rd(KEYBINDS_PATH), "",
            "== mods instalados (game/mods/bundled)",
            ", ".join(sorted(p.name for p in (GAME_DIR / "mods" / "bundled").glob("*"))) or "(vazio)", "",
            "== ultimas 200 linhas do log do jogo", rd(GAME_DIR / "last_run.log", 200)]
@@ -1293,6 +1300,8 @@ class SettingsPage(Page):
         c.full(self.ctrl_info)
         brow = QHBoxLayout()
         brow.setSpacing(8)
+        b_kb = SlantButton("Configurar teclado", "primary")
+        b_kb.clicked.connect(self.open_keyboard)
         b_cfg = SlantButton("Configurar controle", "primary")
         b_cfg.clicked.connect(self.open_wizard)
         b_test = SlantButton("Testar", "ghost")
@@ -1301,7 +1310,7 @@ class SettingsPage(Page):
         b_rm.clicked.connect(self.remove_mapping)
         b_ref = SlantButton("Atualizar", "ghost")
         b_ref.clicked.connect(self.refresh_controllers)
-        for b in (b_cfg, b_test, b_rm, b_ref):
+        for b in (b_kb, b_cfg, b_test, b_rm, b_ref):
             brow.addWidget(b)
         brow.addStretch(1)
         bw = QWidget()
@@ -1312,8 +1321,14 @@ class SettingsPage(Page):
         self.map_status.setWordWrap(True)
         self.map_status.setTextFormat(Qt.RichText)
         c.full(self.map_status)
+        self.kb_status = QLabel("")
+        self.kb_status.setObjectName("hint")
+        self.kb_status.setWordWrap(True)
+        self.kb_status.setTextFormat(Qt.RichText)
+        c.full(self.kb_status)
         p1 = combo([("Automático (controle se houver)", "auto"), ("Sempre controle", "controller"),
                     ("Teclado", "keyboard")], read_launch_env().get("MMX5_P1_INPUT", "auto"))
+        self.p1_combo = p1
         p1.currentIndexChanged.connect(lambda: self._p1(p1.currentData()))
         c.row("Entrada do jogador 1", p1,
               "O jogo usa UM dispositivo por jogador. 'Automático' usa o controle quando o Linux encontra um "
@@ -1338,7 +1353,7 @@ class SettingsPage(Page):
         rp = SlantButton("Gerar relatório de diagnóstico (para reportar problemas)", "ghost")
         rp.clicked.connect(lambda: ReportDialog(self).exec())
         c.full(rp)
-        ob = SlantButton("Abrir pasta do jogo (input.ini)", "ghost")
+        ob = SlantButton("Abrir pasta do jogo (input.ini / keybinds.ini)", "ghost")
         ob.clicked.connect(lambda: subprocess.Popen(
             ["xdg-open", str(GAME_DIR)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=clean_env()))
         c.full(ob)
@@ -1349,7 +1364,39 @@ class SettingsPage(Page):
         self._timer.timeout.connect(self._flush)
         self.refresh_controllers()
         self.refresh_mapping()
+        self.refresh_keyboard()
         apply_p1_device(cfg)
+
+    # --- teclado (keybinds.ini)
+    def open_keyboard(self):
+        if not GAME_DIR.exists():
+            QMessageBox.information(self, APP_NAME, "Compile o jogo primeiro (aba JOGAR). Depois dá para "
+                                                    "configurar o teclado.")
+            return
+        from keyboard_ui import KeyboardDialog
+        d = KeyboardDialog(KEYBINDS_PATH, lambda: read_launch_env().get("MMX5_P1_INPUT", "auto"),
+                           self._p1_keyboard, self)
+        d.saved.connect(self._keyboard_saved)
+        d.exec()
+
+    def _p1_keyboard(self):
+        i = self.p1_combo.findData("keyboard")
+        if i >= 0:
+            self.p1_combo.setCurrentIndex(i)       # dispara _p1("keyboard")
+        else:
+            self._p1("keyboard")
+
+    def _keyboard_saved(self):
+        self.refresh_keyboard()
+        self.saved.setText("Teclado salvo ✓ (vale na próxima vez que abrir o jogo)")
+
+    def refresh_keyboard(self):
+        ini = keybinds.KeybindsIni(KEYBINDS_PATH)
+        if ini.is_default():
+            self.kb_status.setText("Teclado: configuração padrão (setas, X, S, Z, A, Enter…). "
+                                   "Clique em <b>Configurar teclado</b> para trocar as teclas.")
+        else:
+            self.kb_status.setText('<span style="color:#58e08a">Teclado: configuração personalizada ativa.</span>')
 
     # --- assistente de controle
     def open_wizard(self):
@@ -3079,7 +3126,8 @@ class MainWindow(QWidget):
         env = clean_env()
         try:
             logf = open(GAME_DIR / "last_run.log", "wb")
-            self.proc = subprocess.Popen([str(RUNTIME), "--no-launcher"], cwd=str(GAME_DIR), env=env,
+            self.proc = subprocess.Popen([RUNTIME_ARGV0, "--no-launcher"], executable=str(RUNTIME),
+                                         cwd=str(GAME_DIR), env=env,
                                          stdout=logf, stderr=subprocess.STDOUT)
         except OSError as ex:
             QMessageBox.critical(self, APP_NAME, f"Não consegui iniciar o jogo:\n{ex}")
