@@ -33,7 +33,11 @@ int main(int argc, char **argv) {
         fclose(ef); }
     if (chdir(game) != 0) { perror("chdir"); return 1; }
     char **av = calloc(argc + 3, sizeof *av);
-    av[0] = rt; av[1] = "--no-launcher";
+    /* argv[0] com extensao: o runtime acha o keybinds.ini (teclado) pelo argv[0] e, sem ponto no
+       nome, procura numa "pasta" game/mmx5-runtime/ (bug do framework no Linux). O executavel
+       de verdade continua sendo `rt`; so' muda o nome que o processo enxerga. */
+    char a0[PATH_MAX]; snprintf(a0, sizeof a0, "%s/mmx5-runtime.bin", game);
+    av[0] = a0; av[1] = "--no-launcher";
     for (int i = 1; i < argc; i++) av[i + 1] = argv[i];
     { char lg[PATH_MAX]; snprintf(lg, sizeof lg, "%s/last_run.log", game);
       int fd = open(lg, O_WRONLY | O_CREAT | O_TRUNC, 0644);
