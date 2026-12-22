@@ -7,7 +7,10 @@ SDL_GAMECONTROLLERCONFIG correspondente.
 from __future__ import annotations
 
 import array
-import fcntl
+try:
+    import fcntl
+except ImportError:  # Windows: o SDL reconhece o controle sozinho
+    fcntl = None
 import glob
 import os
 import struct

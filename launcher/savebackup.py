@@ -10,7 +10,7 @@ CARDS = ("*.mcd", "*.mcr")
 
 
 def backup_dir() -> Path:
-    data = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share"
+    data = os.environ.get("LOCALAPPDATA" if os.name == "nt" else "XDG_DATA_HOME") or Path.home() / ".local/share"
     return Path(data) / "MegaManX5Recomp" / "backups"
 
 

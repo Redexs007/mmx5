@@ -52,15 +52,34 @@ BASE = (Path(sys.executable).resolve().parent if FROZEN
         else Path(__file__).resolve().parent.parent)
 GAME_DIR = Path(os.environ.get("MMX5_GAME_DIR", BASE / "game"))
 ART_DIR = BASE / "launcher_art"        # arte opcional do jogador (zero.png, x.png, sigma.png, art.json)
-RUNTIME = GAME_DIR / "mmx5-runtime"
+WIN = sys.platform == "win32"
+RUNTIME = GAME_DIR / ("mmx5-runtime.exe" if WIN else "mmx5-runtime")
 # O runtime acha o keybinds.ini (teclado) a partir do argv[0]: se o nome nao tem ponto ele acha que e'
 # uma PASTA e procura game/mmx5-runtime/keybinds.ini (nunca le o arquivo certo). Passamos um argv[0]
 # com extensao; o executavel de verdade continua sendo o mesmo (so' muda o nome que o processo ve).
-RUNTIME_ARGV0 = str(GAME_DIR / "mmx5-runtime.bin")
+RUNTIME_ARGV0 = str(RUNTIME if WIN else GAME_DIR / "mmx5-runtime.bin")
 KEYBINDS_PATH = GAME_DIR / "keybinds.ini"
-BUILD_SCRIPT = BASE / "build_linux.sh"
+BUILD_SCRIPT = BASE / ("build_windows.sh" if WIN else "build_linux.sh")
 PREFS_PATH = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / \
     "MegaManX5Recomp" / "launcher.json"
+
+
+def open_path(args, **kw):
+    if WIN:
+        os.startfile(args[0])
+    else:
+        subprocess.Popen(["xdg-open", *args], **kw)
+
+
+def msys_bash() -> str:
+    return str(Path(os.environ.get("MSYS2_ROOT", r"C:\msys64")) / "usr" / "bin" / "bash.exe")
+
+
+def bash_cmd(script, *args) -> list:
+    if not WIN:
+        return ["bash", str(script), *args]
+    os.environ.update(MSYSTEM="MINGW64", CHERE_INVOKING="1")
+    return [msys_bash(), "-l", Path(script).as_posix(), *[a.replace("\\", "/") for a in args]]
 
 
 def clean_env() -> dict:
@@ -584,11 +603,15 @@ class MemcardDialog(QDialog):
 
     def open_dir(self):
         savebackup.backup_dir().mkdir(parents=True, exist_ok=True)
-        subprocess.Popen(["xdg-open", str(savebackup.backup_dir())], env=clean_env(),
+        open_path([str(savebackup.backup_dir())], env=clean_env(),
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def game_running() -> bool:
+    if WIN:
+        r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq mmx5-runtime.exe"], capture_output=True,
+                           text=True, errors="replace", creationflags=subprocess.CREATE_NO_WINDOW)
+        return "mmx5-runtime.exe" in r.stdout
     for c in Path("/proc").glob("[0-9]*/cmdline"):
         try:
             if c.read_bytes().split(b"\0")[0].decode(errors="replace") == RUNTIME_ARGV0:
@@ -663,7 +686,7 @@ class PlayPage(Page):
 
         row = QHBoxLayout()
         row.setSpacing(8)
-        for text, fn in (("Criar atalho no menu", self.make_shortcut), ("Pasta de saves", self.open_saves),
+        for text, fn in (*(() if WIN else (("Criar atalho no menu", self.make_shortcut),)), ("Pasta de saves", self.open_saves),
                          ("Backup do save", self.open_memcards)):
             bt = SlantButton(text, "ghost")
             bt.clicked.connect(fn)
@@ -724,7 +747,7 @@ class PlayPage(Page):
 
     def open_saves(self):
         GAME_DIR.mkdir(parents=True, exist_ok=True)
-        subprocess.Popen(["xdg-open", str(GAME_DIR)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        open_path([str(GAME_DIR)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          env=clean_env())
 
     def open_memcards(self):
@@ -1393,8 +1416,7 @@ class SettingsPage(Page):
         rp.clicked.connect(lambda: ReportDialog(self).exec())
         c.full(rp)
         ob = SlantButton("Abrir pasta do jogo (input.ini / keybinds.ini)", "ghost")
-        ob.clicked.connect(lambda: subprocess.Popen(
-            ["xdg-open", str(GAME_DIR)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=clean_env()))
+        ob.clicked.connect(lambda: open_path([str(GAME_DIR)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=clean_env()))
         c.full(ob)
         v.addWidget(c)
         v.addStretch(1)
@@ -2012,7 +2034,7 @@ class NewModDialog(QDialog):
         except OSError as ex:
             self.err.setText(f"Erro: {ex}")
             return
-        subprocess.Popen(["xdg-open", str(d)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        open_path([str(d)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          env=clean_env())
         self.created.emit()
         self.accept()
@@ -2067,8 +2089,8 @@ class UpscaleDialog(QDialog):
                                   "\n\nLigue 'Capturar texturas originais', jogue um pouco e FECHE o jogo "
                                   "(a captura termina ao sair).")
             return
-        args = ["bash", str(script), "--pack", str(self.pack), "--scale", self.scale.currentData(),
-                "--mode", self.mode.currentData()]
+        args = bash_cmd(script, "--pack", str(self.pack), "--scale", self.scale.currentData(),
+                "--mode", self.mode.currentData())
         if self.force.isChecked():
             args.append("--force")
         self.log.clear()
@@ -2259,7 +2281,7 @@ class ModsPage(Page):
 
     def _open_dir(self):
         MODS_DIR.mkdir(parents=True, exist_ok=True)
-        subprocess.Popen(["xdg-open", str(MODS_DIR)], stdout=subprocess.DEVNULL,
+        open_path([str(MODS_DIR)], stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, env=clean_env())
 
     def _new(self):
@@ -2541,7 +2563,7 @@ class ModsPage(Page):
 
     def _open_sub(self, m, sub):
         (m.dir / sub).mkdir(parents=True, exist_ok=True)
-        subprocess.Popen(["xdg-open", str(m.dir / sub)], stdout=subprocess.DEVNULL,
+        open_path([str(m.dir / sub)], stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, env=clean_env())
 
     def _upscale(self, m):
@@ -3227,7 +3249,7 @@ class MainWindow(QWidget):
         if not BUILD_SCRIPT.exists():
             QMessageBox.critical(self, APP_NAME, f"build_linux.sh não encontrado em:\n{BUILD_SCRIPT}")
             return
-        cmd = ["bash", str(BUILD_SCRIPT), "--yes", "--disc", self.play_page.disc_edit.text()]
+        cmd = bash_cmd(BUILD_SCRIPT, "--yes", "--disc", self.play_page.disc_edit.text())
         dlg = BuildDialog(cmd, self)
         dlg.exec()
         self.play_page.refresh()
@@ -3240,6 +3262,14 @@ def main():
     if "--backup-saves" in sys.argv:  # usado pelo MegaManX5-Play, sem abrir janela
         auto_backup()
         return 0
+    if "--play" in sys.argv:  # MegaManX5-Play.bat
+        if RUNTIME.exists() and GameConfig(GAME_DIR).get("disc", "path"):
+            auto_backup()
+            with open(GAME_DIR / "last_run.log", "wb") as log:
+                subprocess.run([str(RUNTIME), "--no-launcher"], cwd=GAME_DIR, env=clean_env(),
+                               stdout=log, stderr=subprocess.STDOUT)
+            auto_backup()
+            return 0
     if "--version" in sys.argv:
         print(VERSION)
         return 0
