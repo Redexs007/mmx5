@@ -6,6 +6,7 @@
 #include <limits.h>
 #include <libgen.h>
 #include <fcntl.h>
+#include <sys/wait.h>
 int main(int argc, char **argv) {
     char self[PATH_MAX], base[PATH_MAX], game[PATH_MAX], rt[PATH_MAX], cfg[PATH_MAX], lau[PATH_MAX];
     ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
@@ -31,6 +32,12 @@ int main(int argc, char **argv) {
         size_t n2 = strlen(l); while (n2 && (l[n2-1] == '\n' || l[n2-1] == '\r')) l[--n2] = 0;
         char *eq = strchr(l, '='); *eq = 0; setenv(l, eq + 1, 1); }
         fclose(ef); }
+    /* guarda o save antes de jogar (ver savebackup.py) */
+    if (access(lau, X_OK) == 0) {
+        pid_t p = fork();
+        if (p == 0) { execl(lau, lau, "--backup-saves", (char *)NULL); _exit(1); }
+        if (p > 0) waitpid(p, NULL, 0);
+    }
     if (chdir(game) != 0) { perror("chdir"); return 1; }
     char **av = calloc(argc + 3, sizeof *av);
     /* argv[0] com extensao: o runtime acha o keybinds.ini (teclado) pelo argv[0] e, sem ponto no

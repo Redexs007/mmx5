@@ -22,11 +22,14 @@ import tomllib
 import time
 from pathlib import Path
 
+import zipfile
+
+import savebackup
 from PySide6.QtCore import (QEasingCurve, QPoint, QPointF, QProcess, QRectF, QSize, Qt,
                             QTimer, QVariantAnimation, QPropertyAnimation, QRect, Signal)
 from PySide6.QtGui import (QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath,
                            QPen, QPixmap, QRadialGradient)
-from PySide6.QtWidgets import (QGraphicsDropShadowEffect, QAbstractButton, QApplication, QButtonGroup, QCheckBox,
+from PySide6.QtWidgets import (QListWidget, QListWidgetItem, QGraphicsDropShadowEffect, QAbstractButton, QApplication, QButtonGroup, QCheckBox,
                                QColorDialog, QComboBox, QDialog, QFileDialog, QFrame,
                                QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
                                QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
@@ -38,7 +41,7 @@ from ui_kit import (AMBER, THEME, Card, SlantButton, Switch, SliderRow, combo, P
                     font as ui_font, F_UI, F_MONO, F_PIX)
 
 APP_NAME = "Mega Man X5 Recompiled"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 GAME_SERIAL = "SLUS_013.34"
 
 # --------------------------------------------------------------------------- paths
@@ -515,55 +518,91 @@ class Chip(QFrame):
 class MemcardDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Memory cards")
-        self.resize(520, 320)
+        self.setWindowTitle("Backup do save")
+        self.resize(620, 420)
         v = QVBoxLayout(self)
         self.info = QLabel("")
         self.info.setWordWrap(True)
-        self.info.setTextFormat(Qt.RichText)
-        v.addWidget(self.info, 1)
+        v.addWidget(self.info)
+        self.list = QListWidget()
+        v.addWidget(self.list, 1)
         row = QHBoxLayout()
-        b1 = SlantButton("Fazer backup agora", "primary")
-        b1.clicked.connect(self.backup)
-        b2 = SlantButton("Abrir pasta", "ghost")
-        b2.clicked.connect(lambda: subprocess.Popen(["xdg-open", str(GAME_DIR)], env=clean_env(),
-                                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-        row.addWidget(b1)
-        row.addWidget(b2)
-        row.addStretch(1)
+        for text, style, fn in (("Fazer backup", "primary", self.make), ("Restaurar", "ghost", self.restore),
+                                ("Importar de outra versão", "ghost", self.importar),
+                                ("Abrir backups", "ghost", self.open_dir)):
+            bt = SlantButton(text, style)
+            bt.clicked.connect(fn)
+            row.addWidget(bt)
         v.addLayout(row)
         self.refresh()
 
-    def cards(self):
-        pats = ("*.mcd", "*.mcr", "*.mc", "*.mcc", "*.gme", "*memcard*", "*memory_card*")
-        seen = {}
-        for pat in pats:
-            for f in GAME_DIR.glob(pat):
-                if f.is_file():
-                    seen[f] = f.stat().st_size
-        return seen
-
     def refresh(self):
-        c = self.cards()
-        if not c:
-            self.info.setText("Nenhum memory card encontrado ainda.<br>Ele é criado quando o jogo salva "
-                              "pela primeira vez (fica na pasta do jogo).")
-        else:
-            self.info.setText("<b>Memory cards encontrados:</b><br>" + "<br>".join(
-                f"• {f.name} ({s // 1024} KB)" for f, s in sorted(c.items())))
+        self.list.clear()
+        for p in savebackup.backups():
+            it = QListWidgetItem(savebackup.label(p))
+            it.setData(Qt.UserRole, str(p))
+            self.list.addItem(it)
+        cur = "Save encontrado." if savebackup.has_card(GAME_DIR) else "Nenhum save nesta instalação ainda."
+        self.info.setText(f"{cur} Backups em {savebackup.backup_dir()}")
 
-    def backup(self):
-        import shutil
-        import time
-        c = self.cards()
-        if not c:
-            QMessageBox.information(self, APP_NAME, "Nada para copiar ainda.")
+    def _run(self, fn):
+        if game_running():
+            QMessageBox.warning(self, APP_NAME, "Feche o jogo antes de mexer no save.")
+            return None
+        try:
+            return fn()
+        except (OSError, zipfile.BadZipFile) as ex:
+            QMessageBox.warning(self, APP_NAME, f"Falhou:\n{ex}")
+            return None
+        finally:
+            self.refresh()
+
+    def make(self):
+        p = self._run(lambda: savebackup.backup(GAME_DIR, "manual"))
+        if p:
+            QMessageBox.information(self, APP_NAME, "Backup criado.")
+
+    def restore(self):
+        it = self.list.currentItem()
+        if not it:
+            QMessageBox.information(self, APP_NAME, "Escolha um backup na lista.")
             return
-        dst = GAME_DIR / "backups" / time.strftime("%Y%m%d-%H%M%S")
-        dst.mkdir(parents=True, exist_ok=True)
-        for f in c:
-            shutil.copy2(f, dst / f.name)
-        QMessageBox.information(self, APP_NAME, f"Backup salvo em:\n{dst}")
+        if QMessageBox.question(self, APP_NAME, f"Trocar o save atual por este?\n{it.text()}\n\n"
+                                "O save atual é guardado antes.") != QMessageBox.Yes:
+            return
+        src = Path(it.data(Qt.UserRole))
+        self._run(lambda: savebackup.restore(src, GAME_DIR))
+
+    def importar(self):
+        d = QFileDialog.getExistingDirectory(self, "Pasta da versão antiga", str(BASE.parent))
+        if not d:
+            return
+        n = self._run(lambda: savebackup.import_from(Path(d), GAME_DIR))
+        if n is not None:
+            QMessageBox.information(self, APP_NAME, f"{n} arquivo(s) importado(s)." if n
+                                    else "Não achei save nessa pasta.")
+
+    def open_dir(self):
+        savebackup.backup_dir().mkdir(parents=True, exist_ok=True)
+        subprocess.Popen(["xdg-open", str(savebackup.backup_dir())], env=clean_env(),
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def game_running() -> bool:
+    for c in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            if c.read_bytes().split(b"\0")[0].decode(errors="replace") == RUNTIME_ARGV0:
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def auto_backup() -> None:
+    try:
+        savebackup.backup(GAME_DIR)
+    except OSError as ex:
+        print(f"Backup do save falhou: {ex}", file=sys.stderr)
 
 
 class PlayPage(Page):
@@ -625,7 +664,7 @@ class PlayPage(Page):
         row = QHBoxLayout()
         row.setSpacing(8)
         for text, fn in (("Criar atalho no menu", self.make_shortcut), ("Pasta de saves", self.open_saves),
-                         ("Memory card", self.open_memcards)):
+                         ("Backup do save", self.open_memcards)):
             bt = SlantButton(text, "ghost")
             bt.clicked.connect(fn)
             row.addWidget(bt)
@@ -2980,6 +3019,7 @@ class MainWindow(QWidget):
         self._save_cfg()
         self.play_page.refresh_run_info()
         self.apply_prefs()
+        auto_backup()
 
     # ---- theming
     def _accent_for(self, idx):
@@ -3123,6 +3163,7 @@ class MainWindow(QWidget):
             return
         if not self._hd_preflight():
             return
+        auto_backup()
         env = clean_env()
         try:
             logf = open(GAME_DIR / "last_run.log", "wb")
@@ -3163,6 +3204,7 @@ class MainWindow(QWidget):
     def _watch(self):
         if self.proc and self.proc.poll() is not None:
             self.watch.stop()
+            auto_backup()
             self.play_page.play_btn.setEnabled(True)
             self.play_page.refresh()
             self.play_page.refresh_run_info()
@@ -3195,6 +3237,9 @@ class MainWindow(QWidget):
 
 
 def main():
+    if "--backup-saves" in sys.argv:  # usado pelo MegaManX5-Play, sem abrir janela
+        auto_backup()
+        return 0
     if "--version" in sys.argv:
         print(VERSION)
         return 0
