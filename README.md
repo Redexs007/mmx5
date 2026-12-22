@@ -69,3 +69,6 @@ contém apenas o launcher, scripts, ferramentas e mods de exemplo. Fontes: Chakr
 - Projeto do X5, framework e recomp-ui (baixados no build): **PolyForm Noncommercial 1.0.0** → **uso não comercial**.
 - Detalhes e dependências em [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 - *Mega Man* é marca da Capcom. Projeto **não oficial**, sem afiliação. Não distribua o jogo, a BIOS nem imagens de disco.
+
+## Saves e atualizações
+O save fica em `game/saves/`. O launcher guarda cópias em `~/.local/share/MegaManX5Recomp/backups`. Para atualizar, extraia a versão nova e copie a sua pasta `game/` para dentro dela (ou use **Backup do save → Importar de outra versão**).
