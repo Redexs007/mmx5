@@ -1,0 +1,11 @@
+@echo off
+cd /d "%~dp0"
+py -m pip install -r launcher\requirements.txt pyinstaller || goto erro
+py -m PyInstaller --noconfirm --onefile --windowed --python-option "X utf8" --name MegaManX5-Launcher --paths launcher --add-data "%cd%\launcher\assets;assets" --distpath . --workpath build-exe --specpath build-exe launcher\launcher.py || goto erro
+echo Pronto: MegaManX5-Launcher.exe
+pause
+exit /b 0
+:erro
+echo Falhou. Copie a mensagem acima.
+pause
+exit /b 1
