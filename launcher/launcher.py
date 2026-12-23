@@ -25,11 +25,12 @@ from pathlib import Path
 import zipfile
 
 import savebackup
-from PySide6.QtCore import (QEasingCurve, QPoint, QPointF, QProcess, QRectF, QSize, Qt,
+import modstore
+from PySide6.QtCore import (QProcess, QUrl, QEasingCurve, QPoint, QPointF, QProcess, QRectF, QSize, Qt,
                             QTimer, QVariantAnimation, QPropertyAnimation, QRect, Signal)
-from PySide6.QtGui import (QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath,
+from PySide6.QtGui import (QDesktopServices, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath,
                            QPen, QPixmap, QRadialGradient)
-from PySide6.QtWidgets import (QListWidget, QListWidgetItem, QGraphicsDropShadowEffect, QAbstractButton, QApplication, QButtonGroup, QCheckBox,
+from PySide6.QtWidgets import (QProgressBar, QListWidget, QListWidgetItem, QGraphicsDropShadowEffect, QAbstractButton, QApplication, QButtonGroup, QCheckBox,
                                QColorDialog, QComboBox, QDialog, QFileDialog, QFrame,
                                QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
                                QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
@@ -41,7 +42,7 @@ from ui_kit import (AMBER, THEME, Card, SlantButton, Switch, SliderRow, combo, P
                     font as ui_font, F_UI, F_MONO, F_PIX)
 
 APP_NAME = "Mega Man X5 Recompiled"
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 GAME_SERIAL = "SLUS_013.34"
 
 # --------------------------------------------------------------------------- paths
@@ -53,6 +54,8 @@ BASE = (Path(sys.executable).resolve().parent if FROZEN
 GAME_DIR = Path(os.environ.get("MMX5_GAME_DIR", BASE / "game"))
 ART_DIR = BASE / "launcher_art"        # arte opcional do jogador (zero.png, x.png, sigma.png, art.json)
 WIN = sys.platform == "win32"
+if not os.environ.get("MMX5_GAME_DIR") and modstore.active(BASE):
+    GAME_DIR = modstore.mod_dir(BASE, modstore.active(BASE)) / "game"
 RUNTIME = GAME_DIR / ("mmx5-runtime.exe" if WIN else "mmx5-runtime")
 # O runtime acha o keybinds.ini (teclado) a partir do argv[0]: se o nome nao tem ponto ele acha que e'
 # uma PASTA e procura game/mmx5-runtime/keybinds.ini (nunca le o arquivo certo). Passamos um argv[0]
@@ -626,6 +629,153 @@ def auto_backup() -> None:
         savebackup.backup(GAME_DIR)
     except OSError as ex:
         print(f"Backup do save falhou: {ex}", file=sys.stderr)
+
+
+def mod_icon(text: str, color: str) -> QPixmap:
+    pm = QPixmap(64, 64)
+    pm.fill(Qt.transparent)
+    q = QPainter(pm)
+    q.setRenderHint(QPainter.Antialiasing)
+    g = QLinearGradient(0, 0, 64, 64)
+    g.setColorAt(0, QColor(color))
+    g.setColorAt(1, QColor(color).darker(230))
+    q.setBrush(g)
+    q.setPen(Qt.NoPen)
+    q.drawRoundedRect(0, 0, 64, 64, 14, 14)
+    q.setPen(QColor("white"))
+    f = q.font()
+    f.setPixelSize(24)
+    f.setBold(True)
+    q.setFont(f)
+    q.drawText(pm.rect(), Qt.AlignCenter, text)
+    q.end()
+    return pm
+
+
+class StoreDialog(QDialog):
+    def __init__(self, disc, parent=None):
+        super().__init__(parent)
+        self.disc, self.proc = disc, None
+        self.setWindowTitle("Loja de mods")
+        self.resize(760, 540)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(20, 18, 20, 16)
+        v.setSpacing(12)
+        v.addWidget(PageHeader("Cada mod é um jogo separado", "LOJA DE MODS"))
+        inner = QWidget()
+        self.cards = QVBoxLayout(inner)
+        self.cards.setSpacing(12)
+        v.addWidget(scroll_of(inner), 1)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 0)
+        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(6)
+        self.bar.hide()
+        v.addWidget(self.bar)
+        self.log = QLabel("")
+        self.log.setWordWrap(True)
+        v.addWidget(self.log)
+        back = SlantButton("Voltar ao jogo original", "ghost")
+        back.clicked.connect(lambda: self.switch(""))
+        v.addWidget(back, 0, Qt.AlignRight)
+        self.refresh()
+
+    def busy(self) -> bool:
+        return bool(self.proc and self.proc.state() != QProcess.NotRunning)
+
+    def refresh(self):
+        self.bar.setVisible(self.busy())
+        while self.cards.count():
+            w = self.cards.takeAt(0).widget()
+            if w:
+                w.deleteLater()
+        for m in modstore.catalog(BASE):
+            on = modstore.active(BASE) == m["id"]
+            have = modstore.installed(BASE, m["id"])
+            color = m.get("cor", "#4cc3ff")
+            card = QFrame()
+            card.setObjectName("modCard")
+            card.setStyleSheet(f"QFrame#modCard{{background:rgba(20,30,55,230);border-radius:12px;"
+                               f"border:2px solid {color if on else 'rgba(255,255,255,35)'};}}")
+            row = QHBoxLayout(card)
+            row.setContentsMargins(14, 14, 14, 14)
+            row.setSpacing(14)
+            icon = QLabel()
+            icon.setPixmap(mod_icon(m.get("icone", "M"), color))
+            row.addWidget(icon, 0, Qt.AlignTop)
+            col = QVBoxLayout()
+            state = "● ATIVO" if on else "✔ Instalado" if have else "Não instalado"
+            name = QLabel(f"<b style='font-size:16px'>{m['nome']}</b> &nbsp;<span style='color:{color}'>{state}</span>")
+            desc = QLabel(f"{m['descricao']}<br><span style='color:#8a97b5'>por {m['autor']}</span>")
+            for w in (name, desc):
+                w.setWordWrap(True)
+                col.addWidget(w)
+            btns = QHBoxLayout()
+            if have:
+                acts = [] if on else [("Ativar", "primary", lambda _=False, i=m["id"]: self.switch(i))]
+                acts.append(("Reinstalar", "ghost", lambda _=False, x=m: self.download(x)))
+            elif m["url"]:
+                acts = [("Baixar e instalar", "primary", lambda _=False, x=m: self.download(x))]
+            else:
+                acts = []
+            acts.append(("Instalar de arquivo", "ghost", lambda _=False, x=m: self.from_file(x)))
+            acts.append(("Página", "ghost", lambda _=False, u=m["pagina"]: QDesktopServices.openUrl(QUrl(u))))
+            for text, style, fn in acts:
+                bt = SlantButton(text, style)
+                bt.clicked.connect(fn)
+                bt.setEnabled(not self.busy())
+                btns.addWidget(bt)
+            btns.addStretch(1)
+            col.addLayout(btns)
+            row.addLayout(col, 1)
+            self.cards.addWidget(card)
+        self.cards.addStretch(1)
+
+    def download(self, mod):
+        if not mod["url"]:
+            self.log.setText("Sem download direto: abra a Página e depois use Instalar de arquivo.")
+            return
+        self.run(mod["id"], "")
+
+    def from_file(self, mod):
+        f, _ = QFileDialog.getOpenFileName(self, "Patch baixado", str(Path.home()), "Patch (*.xdelta *.zip *.7z)")
+        if f:
+            self.run(mod["id"], f)
+
+    def run(self, mid, file):
+        if self.busy():
+            return
+        if not self.disc or not Path(self.disc).is_file():
+            self.log.setText("Escolha o seu disco na tela Jogar antes.")
+            return
+        me = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(Path(__file__))]
+        self.proc = QProcess(self)
+        self.proc.setProcessChannelMode(QProcess.MergedChannels)
+        self.proc.readyRead.connect(self.read)
+        self.proc.finished.connect(lambda *_: self.refresh())
+        self.proc.start(me[0], me[1:] + ["--install-mod", mid, self.disc, file])
+        self.log.setText("Iniciando...")
+        self.refresh()
+
+    def read(self):
+        text = bytes(self.proc.readAll()).decode(errors="replace")
+        (BASE / "mods-jogo").mkdir(exist_ok=True)
+        with open(BASE / "mods-jogo" / "instalacao.log", "a", encoding="utf-8") as f:
+            f.write(text)
+        lines = [ln for ln in text.splitlines() if ln.strip()]
+        if lines:
+            self.log.setText(re.sub(r"\x1b\[[0-9;]*m", "", lines[-1])[:300])
+
+    def switch(self, mid):
+        modstore.set_active(BASE, mid)
+        self.refresh()
+        self.log.setText("Feche e abra o launcher para aplicar.")
+
+    def reject(self):
+        if self.proc and self.proc.state() != QProcess.NotRunning:
+            self.log.setText("Aguarde a instalação terminar.")
+            return
+        super().reject()
 
 
 class PlayPage(Page):
@@ -2184,6 +2334,9 @@ class ModsPage(Page):
             b.clicked.connect(fn)
             ph.extra.addWidget(b)
         outer.addWidget(ph)
+        store = SlantButton("★  LOJA DE MODS  •  baixe novos mods", "play")
+        store.clicked.connect(lambda: StoreDialog(GameConfig(BASE / "game").get("disc", "path"), self).exec())
+        outer.addWidget(store)
         body = QHBoxLayout()
         body.setSpacing(16)
         outer.addLayout(body, 1)
@@ -3260,8 +3413,21 @@ class MainWindow(QWidget):
 
 def main():
     if "--backup-saves" in sys.argv:  # usado pelo MegaManX5-Play, sem abrir janela
-        auto_backup()
+        savebackup.backup(Path(os.environ.get("MMX5_GAME_DIR") or BASE / "game"))
         return 0
+    if "--install-mod" in sys.argv:
+        mid, disc, file = sys.argv[sys.argv.index("--install-mod") + 1:][:3]
+
+        def build(cue, extra):
+            os.environ.update({k: Path(v).as_posix() for k, v in extra.items()})
+            return subprocess.run(bash_cmd(BUILD_SCRIPT, "--yes", "--disc", str(cue)), env=clean_env(),
+                                  stdin=subprocess.DEVNULL).returncode
+        try:
+            modstore.install(BASE, mid, Path(disc), build, file)
+            return 0
+        except Exception as ex:  # a mensagem aparece na janela da loja
+            print(f"ERRO: {ex}", flush=True)
+            return 1
     if "--play" in sys.argv:  # MegaManX5-Play.bat
         if RUNTIME.exists() and GameConfig(GAME_DIR).get("disc", "path"):
             auto_backup()

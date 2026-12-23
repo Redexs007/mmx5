@@ -4,3 +4,6 @@ pyinstaller>=6
 # apenas para a ferramenta de ampliacao de texturas (tools/upscale.sh instala sozinha):
 pillow
 numpy
+
+py7zr
+pyxdelta
