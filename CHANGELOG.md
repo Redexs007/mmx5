@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.1
+- Loja de mods (experimental) com Improvement Project e Addendum; cada mod é compilado separado do jogo original.
+
 ## 1.2.0
 - Backup automático do save (ao abrir o launcher, antes e depois de jogar) em `~/.local/share/MegaManX5Recomp/backups`, fora da pasta do jogo.
 - Botão **Backup do save**: backup manual, restaurar e importar o save de uma versão antiga.

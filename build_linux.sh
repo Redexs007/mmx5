@@ -6,7 +6,7 @@ set -euo pipefail
 # o launcher empacotado pode vazar libs proprias (PyInstaller) para git/cmake
 if [ -n "${LD_LIBRARY_PATH_ORIG+x}" ]; then export LD_LIBRARY_PATH="$LD_LIBRARY_PATH_ORIG"; fi
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT="$ROOT/project"; OUT="$ROOT/game"; WORK="$ROOT/.build-work"
+PROJECT="${PROJECT_DIR:-$ROOT/project}"; OUT="${OUT_DIR:-$ROOT/game}"; WORK="$ROOT/.build-work"
 # Projeto original do X5 (PolyForm Noncommercial) -- baixado do endereco oficial, nao distribuido aqui.
 X5_URL="${X5_URL:-https://github.com/mstan/MegaManX5Recomp.git}"
 X5_REF="${X5_REF:-c8fde08b77b8c8daae8d0955b6529de79c82d85b}"   # v0.1.0-alpha (2026-09-11)

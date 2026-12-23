@@ -41,3 +41,6 @@ Confira as licenças atuais em cada projeto: este arquivo é informativo e não 
 Mega Man e Mega Man X são marcas e propriedade da Capcom. Este projeto é **não oficial** e não é afiliado nem
 endossado pela Capcom. **Nenhuma arte, som ou dado do jogo é distribuído aqui.** O launcher vem com arte neutra; se
 você quiser usar imagens suas, coloque-as em `launcher_art/` (veja o README) — elas ficam só na sua máquina.
+
+## xdelta3
+O binário do Linux inclui o xdelta3 (Joshua MacDonald, GPL-2.0), do pacote do Ubuntu. Fonte: https://github.com/jmacd/xdelta
