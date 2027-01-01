@@ -26,6 +26,9 @@ import zipfile
 
 import savebackup
 import modstore
+import extras
+import updater
+import threading
 from PySide6.QtCore import (QProcess, QUrl, QEasingCurve, QPoint, QPointF, QProcess, QRectF, QSize, Qt,
                             QTimer, QVariantAnimation, QPropertyAnimation, QRect, Signal)
 from PySide6.QtGui import (QDesktopServices, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath,
@@ -42,7 +45,7 @@ from ui_kit import (AMBER, THEME, Card, SlantButton, Switch, SliderRow, combo, P
                     font as ui_font, F_UI, F_MONO, F_PIX)
 
 APP_NAME = "Mega Man X5 Recompiled"
-VERSION = "1.2.1"
+VERSION = "1.3.0"
 GAME_SERIAL = "SLUS_013.34"
 
 # --------------------------------------------------------------------------- paths
@@ -778,6 +781,96 @@ class StoreDialog(QDialog):
         super().reject()
 
 
+class HelpDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Ajuda e atualizações")
+        v = QVBoxLayout(self)
+        v.addWidget(QLabel(f"Versão {VERSION}"))
+        for text, fn in (("Procurar atualização", self.look), ("Reportar problema", self.report),
+                         ("Verificar dependências", self.deps)):
+            bt = SlantButton(text, "ghost")
+            bt.clicked.connect(fn)
+            v.addWidget(bt)
+        fire = QCheckBox("Fogos de ano novo")
+        fire.setChecked(not (BASE / "sem-fogos").exists())
+        fire.toggled.connect(lambda on: (BASE / "sem-fogos").unlink(missing_ok=True) if on else (BASE / "sem-fogos").touch())
+        v.addWidget(fire)
+
+    def look(self):
+        try:
+            info = updater.check(VERSION)
+        except Exception as ex:
+            QMessageBox.warning(self, APP_NAME, f"Não consegui consultar o GitHub.\n{ex}")
+            return
+        if info:
+            offer_update(self, info)
+        else:
+            QMessageBox.information(self, APP_NAME, "Você já está na versão mais recente.")
+
+    def report(self):
+        try:
+            out = extras.report(BASE, GAME_DIR, VERSION)
+            QMessageBox.information(self, APP_NAME, f"Relatório criado:\n{out}\n\nEnvie em Issues no GitHub.")
+        except OSError as ex:
+            QMessageBox.warning(self, APP_NAME, str(ex))
+
+    def deps(self):
+        falta = extras.missing()
+        text = "Tudo certo para compilar." if not falta else "Falta:\n" + "\n".join(falta)
+        if falta and WIN and not falta[0].startswith("MSYS2"):
+            text += "\n\nNo MSYS2 MINGW64:\npacman -S --needed git mingw-w64-x86_64-{gcc,cmake,ninja,pkgconf,python,xdelta3}"
+        QMessageBox.information(self, APP_NAME, text)
+
+
+def offer_update(parent, info) -> None:
+    box = QMessageBox(QMessageBox.Question, APP_NAME, f"Versão {info['versao']} disponível. Atualizar agora?",
+                      QMessageBox.Yes | QMessageBox.No, parent)
+    box.setDetailedText(info["notas"])
+    if box.exec() != QMessageBox.Yes:
+        return
+    if game_running():
+        QMessageBox.warning(parent, APP_NAME, "Feche o jogo antes de atualizar.")
+        return
+    try:
+        auto_backup()
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        updater.update(info, BASE)
+    except Exception as ex:
+        QApplication.restoreOverrideCursor()
+        QMessageBox.warning(parent, APP_NAME, f"Não atualizou; a versão atual continua.\n{ex}")
+        return
+    QApplication.restoreOverrideCursor()
+    QMessageBox.information(parent, APP_NAME, "Atualizado! Feche e abra o launcher.")
+
+
+def start_extras(win) -> None:
+    updater.cleanup(BASE)
+    if extras.is_new_year() and not (BASE / "sem-fogos").exists():
+        extras.Fireworks(win)
+    if not getattr(sys, "frozen", False):
+        return
+    found = []
+
+    def work():
+        try:
+            found.append(updater.check(VERSION))
+        except Exception:  # sem internet: segue normalmente
+            found.append(None)
+
+    threading.Thread(target=work, daemon=True).start()
+    timer = QTimer(win)
+
+    def poll():
+        if found:
+            timer.stop()
+            if found[0]:
+                offer_update(win, found[0])
+
+    timer.timeout.connect(poll)
+    timer.start(300)
+
+
 class PlayPage(Page):
     play_clicked = Signal()
     settings_changed = Signal()
@@ -837,7 +930,7 @@ class PlayPage(Page):
         row = QHBoxLayout()
         row.setSpacing(8)
         for text, fn in (*(() if WIN else (("Criar atalho no menu", self.make_shortcut),)), ("Pasta de saves", self.open_saves),
-                         ("Backup do save", self.open_memcards)):
+                         ("Backup do save", self.open_memcards), ("Ajuda e atualizações", lambda: HelpDialog(self).exec())):
             bt = SlantButton(text, "ghost")
             bt.clicked.connect(fn)
             row.addWidget(bt)
@@ -3450,6 +3543,7 @@ def main():
     app.setFont(f)
     win = MainWindow()
     win.show()
+    start_extras(win)
     shot = os.environ.get("MMX5_SELFTEST_SHOT")
     if shot:   # modo de teste: captura cada aba e sai
         def run():
