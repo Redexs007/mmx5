@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0
+- Atualização automática pelo GitHub.
+- Botão "Ajuda e atualizações": relatório de problema e verificador de dependências.
+- Fogos de ano novo (dá para desligar).
+
 ## 1.2.1
 - Loja de mods (experimental) com Improvement Project e Addendum; cada mod é compilado separado do jogo original.
 
